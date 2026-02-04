@@ -1,0 +1,26 @@
+# Logs
+*.log
+logs/
+
+# Process dumps
+*.dump
+dumps/
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Claude Code
+.claude/
+.claude.json
