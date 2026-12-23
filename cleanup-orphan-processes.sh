@@ -32,15 +32,20 @@ ZOMBIE_PIDS=$(ps -eo pid,stat,cmd | awk '$2 ~ /Z/ {print $1}')
 
 if [ -n "$ZOMBIE_PIDS" ]; then
     echo -e "${YELLOW}! Processus zombies detectes:${NC}"
-    ps -eo pid,ppid,stat,etime,cmd | grep -E ' Z ' || true
+    ps -eo pid,ppid,stat,etime,cmd | awk 'NR == 1 || $3 ~ /^Z/'
     echo ""
 
     for PID in $ZOMBIE_PIDS; do
-        PPID=$(ps -o ppid= -p $PID 2>/dev/null | tr -d ' ')
-        if [ -n "$PPID" ]; then
-            echo -e "${CYAN}-> Zombie PID $PID (parent: $PPID)${NC}"
+        # Ne pas utiliser le nom PPID : c'est une variable en lecture seule de bash
+        PARENT=$(ps -o ppid= -p $PID 2>/dev/null | tr -d ' ' || true)
+        if [ -n "$PARENT" ]; then
+            echo -e "${CYAN}-> Zombie PID $PID (parent: $PARENT)${NC}"
             # Tenter de tuer le parent pour nettoyer le zombie
-            kill -15 $PPID 2>/dev/null && echo "  SIGTERM envoye au parent $PPID" || true
+            if [ "$PARENT" -le 2 ] || [ "$PARENT" = "$$" ] || [ "$PARENT" = "$PPID" ]; then
+                echo "  Parent $PARENT protege, non termine"
+            else
+                kill -15 "$PARENT" 2>/dev/null && echo "  SIGTERM envoye au parent $PARENT" || true
+            fi
             ZOMBIES=$((ZOMBIES + 1))
         fi
     done
@@ -56,8 +61,8 @@ echo ""
 echo -e "${BLUE}[2/4] Detection processus node orphelins${NC}"
 echo "────────────────────────────────────────────────────────────────"
 
-# Trouver processus node de plus de 24h
-OLD_NODE=$(ps -eo pid,etime,cmd | grep node | grep -v grep | awk '{
+# Trouver processus node de plus de 24h (executable nomme node, pas node_exporter etc.)
+OLD_NODE=$(ps -eo pid,etime,args | awk '$3 ~ /^([^ ]*\/)?node$/ {
     # Parse elapsed time
     split($2, a, "-")
     if (length(a) == 2) {
@@ -106,7 +111,7 @@ BLOCKED=$(ps -eo pid,stat,etime,cmd | awk '$2 ~ /^D/ {print $1}')
 
 if [ -n "$BLOCKED" ]; then
     echo -e "${YELLOW}! Processus bloques detectes:${NC}"
-    ps -eo pid,ppid,stat,etime,cmd | grep -E ' D ' || true
+    ps -eo pid,ppid,stat,etime,cmd | awk 'NR == 1 || $3 ~ /^D/'
     echo ""
     echo -e "${RED}! Processus en etat D non killables (attente I/O kernel)${NC}"
     echo "  Action recommandee: Verifier systeme de fichiers / redemarrer"
@@ -128,7 +133,7 @@ if [ "$LOCK_FILES" -gt 0 ]; then
     echo -e "${YELLOW}! $LOCK_FILES fichiers .lock anciens (>24h) trouves${NC}"
     find /tmp /var/tmp -name "*.lock" -mtime +1 -ls 2>/dev/null | head -10
 
-    read -p "Supprimer ces fichiers locks? (y/N): " -n 1 -r
+    read -p "Supprimer ces fichiers locks? (y/N): " -n 1 -r || true
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         find /tmp /var/tmp -name "*.lock" -mtime +1 -delete 2>/dev/null
